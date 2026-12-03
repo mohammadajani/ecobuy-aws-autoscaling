@@ -1,0 +1,15 @@
+hour_utc,phase,hits
+10:00,baseline,225
+11:00,surge,9000
+12:00,surge,9000
+13:00,surge,9000
+14:00,surge,9000
+15:00,surge,9000
+16:00,recovery,225
+17:00,recovery,225
+18:00,recovery,225
+19:00,recovery,225
+20:00,recovery,225
+21:00,recovery,225
+22:00,recovery,225
+23:00,recovery,225

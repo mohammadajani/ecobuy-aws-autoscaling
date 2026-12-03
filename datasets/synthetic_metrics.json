@@ -1,0 +1,40 @@
+{
+  "source": "synthetic planning scenario",
+  "samples": [
+    {
+      "minute": 0,
+      "phase": "baseline",
+      "cpu_percent": 12,
+      "memory_used_percent": 24,
+      "in_service": 2
+    },
+    {
+      "minute": 2,
+      "phase": "surge before scale-out",
+      "cpu_percent": 89,
+      "memory_used_percent": 34,
+      "in_service": 2
+    },
+    {
+      "minute": 5,
+      "phase": "surge after scale-out",
+      "cpu_percent": 48,
+      "memory_used_percent": 27,
+      "in_service": 4
+    },
+    {
+      "minute": 10,
+      "phase": "recovery",
+      "cpu_percent": 11,
+      "memory_used_percent": 24,
+      "in_service": 4
+    },
+    {
+      "minute": 14,
+      "phase": "after scale-in",
+      "cpu_percent": 13,
+      "memory_used_percent": 24,
+      "in_service": 2
+    }
+  ]
+}

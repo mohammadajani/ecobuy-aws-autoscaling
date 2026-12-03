@@ -1,0 +1,568 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "EcoBuy two-AZ compute prototype",
+  "Parameters": {
+    "ClientCidr": {
+      "Type": "String",
+      "AllowedPattern": "([0-9]{1,3}\\.){3}[0-9]{1,3}/32",
+      "Description": "Public IPv4 address of the test client with /32"
+    },
+    "Ami": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+    }
+  },
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.40.0.0/16",
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "Gateway": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "Attach": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "InternetGatewayId": {
+          "Ref": "Gateway"
+        }
+      }
+    },
+    "Routes": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        }
+      }
+    },
+    "DefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "Routes"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "Gateway"
+        }
+      },
+      "DependsOn": "Attach"
+    },
+    "SubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.40.1.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            0,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        },
+        "MapPublicIpOnLaunch": true,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "SubnetARoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "SubnetA"
+        },
+        "RouteTableId": {
+          "Ref": "Routes"
+        }
+      }
+    },
+    "SubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "CidrBlock": "10.40.2.0/24",
+        "AvailabilityZone": {
+          "Fn::Select": [
+            1,
+            {
+              "Fn::GetAZs": ""
+            }
+          ]
+        },
+        "MapPublicIpOnLaunch": true,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "SubnetBRoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "SubnetB"
+        },
+        "RouteTableId": {
+          "Ref": "Routes"
+        }
+      }
+    },
+    "AlbSG": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "HTTP from test client",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "CidrIp": {
+              "Ref": "ClientCidr"
+            }
+          }
+        ]
+      }
+    },
+    "AppSG": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "App traffic from ALB only",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 8080,
+            "ToPort": 8080,
+            "SourceSecurityGroupId": {
+              "Ref": "AlbSG"
+            }
+          }
+        ]
+      }
+    },
+    "Alb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Type": "application",
+        "Scheme": "internet-facing",
+        "SecurityGroups": [
+          {
+            "Ref": "AlbSG"
+          }
+        ],
+        "Subnets": [
+          {
+            "Ref": "SubnetA"
+          },
+          {
+            "Ref": "SubnetB"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      },
+      "DependsOn": [
+        "DefaultRoute",
+        "SubnetARoute",
+        "SubnetBRoute"
+      ]
+    },
+    "Targets": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Protocol": "HTTP",
+        "Port": 8080,
+        "HealthCheckPath": "/health",
+        "HealthCheckIntervalSeconds": 15,
+        "HealthyThresholdCount": 2,
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "30"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "Listener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "Alb"
+        },
+        "Port": 80,
+        "Protocol": "HTTP",
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "Targets"
+            }
+          }
+        ]
+      }
+    },
+    "AppLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/ecobuy/${AWS::StackName}/access"
+        },
+        "RetentionInDays": 7,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment"
+          }
+        ]
+      }
+    },
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/CloudWatchAgentServerPolicy"
+          }
+        ]
+      }
+    },
+    "Profile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "Role"
+          }
+        ]
+      }
+    },
+    "Launch": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateData": {
+          "ImageId": {
+            "Ref": "Ami"
+          },
+          "InstanceType": "t3.small",
+          "IamInstanceProfile": {
+            "Arn": {
+              "Fn::GetAtt": [
+                "Profile",
+                "Arn"
+              ]
+            }
+          },
+          "SecurityGroupIds": [
+            {
+              "Ref": "AppSG"
+            }
+          ],
+          "Monitoring": {
+            "Enabled": true
+          },
+          "CreditSpecification": {
+            "CpuCredits": "unlimited"
+          },
+          "MetadataOptions": {
+            "HttpTokens": "required"
+          },
+          "BlockDeviceMappings": [
+            {
+              "DeviceName": "/dev/xvda",
+              "Ebs": {
+                "VolumeType": "gp3",
+                "VolumeSize": 8,
+                "Encrypted": true,
+                "DeleteOnTermination": true
+              }
+            }
+          ],
+          "TagSpecifications": [
+            {
+              "ResourceType": "instance",
+              "Tags": [
+                {
+                  "Key": "Project",
+                  "Value": "EcoBuy"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Assignment"
+                }
+              ]
+            },
+            {
+              "ResourceType": "volume",
+              "Tags": [
+                {
+                  "Key": "Project",
+                  "Value": "EcoBuy"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Assignment"
+                }
+              ]
+            }
+          ],
+          "UserData": {
+            "Fn::Base64": {
+              "Fn::Join": [
+                "",
+                [
+                  "#!/bin/bash\nset -euxo pipefail\ninstall -d /opt/ecobuy\ncat >/opt/ecobuy/app.py <<'PYTHON'\nimport hashlib\nimport logging\nimport os\nimport socket\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\n\nlogging.basicConfig(filename=os.getenv(\"LOG_PATH\", \"ecobuy.log\"),\n                    level=logging.INFO, format=\"%(asctime)s %(message)s\")\nHOST = socket.gethostname()\n\nclass Shop(BaseHTTPRequestHandler):\n    def do_GET(self):\n        if self.path == \"/health\":\n            body, content_type, status = \"ok\", \"text/plain\", 200\n        else:\n            body = f\"\"\"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<title>EcoBuy</title><body style=\"font:20px system-ui;background:#edf5ed;color:#153d29;margin:5vw\">\n<h1>EcoBuy</h1><p>Cloud compute prototype</p>\n<h2>Sample catalog</h2><ul><li>Reusable water bottle</li>\n<li>Canvas shopping bag</li><li>Recycled notebook</li></ul>\n<p>Served by {HOST}</p></body></html>\"\"\"\n            content_type, status = \"text/html; charset=utf-8\", 200\n            if self.path != \"/\":\n                body, content_type, status = \"Not found\", \"text/plain\", 404\n            elif os.getenv(\"BENCHMARK_WORK\") == \"enabled\":\n                hashlib.pbkdf2_hmac(\"sha256\", b\"ecobuy\", b\"demo-work\", 120000)\n        payload = body.encode()\n        self.send_response(status)\n        self.send_header(\"Content-Type\", content_type)\n        self.send_header(\"Content-Length\", str(len(payload)))\n        self.send_header(\"X-EcoBuy-Host\", HOST)\n        self.end_headers()\n        self.wfile.write(payload)\n\n    def log_message(self, fmt, *args):\n        if self.path != \"/health\":\n            logging.info(\"%s %s\", self.client_address[0], fmt % args)\n\nif __name__ == \"__main__\":\n    ThreadingHTTPServer((\"0.0.0.0\", int(os.getenv(\"PORT\", \"8080\"))), Shop).serve_forever()\nPYTHON\ncat >/etc/systemd/system/ecobuy.service <<'UNIT'\n[Unit]\nDescription=EcoBuy prototype\nAfter=network-online.target\n[Service]\nEnvironment=BENCHMARK_WORK=enabled\nEnvironment=LOG_PATH=/var/log/ecobuy/access.log\nUser=nobody\nLogsDirectory=ecobuy\nExecStart=/usr/bin/python3 /opt/ecobuy/app.py\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\nUNIT\nsystemctl enable --now ecobuy\ndnf install -y amazon-cloudwatch-agent\ncat >/opt/aws/amazon-cloudwatch-agent/etc/ecobuy.json <<'CONFIG'\n{\"metrics\":{\"append_dimensions\":{\"AutoScalingGroupName\":\"${aws:AutoScalingGroupName}\"},\"aggregation_dimensions\":[[\"AutoScalingGroupName\"]],\"metrics_collected\":{\"mem\":{\"measurement\":[\"mem_used_percent\"],\"metrics_collection_interval\":60,\"drop_original_metrics\":[\"mem_used_percent\"]}}},\"logs\":{\"logs_collected\":{\"files\":{\"collect_list\":[{\"file_path\":\"/var/log/ecobuy/access.log\",\"log_group_name\":\"",
+                  {
+                    "Ref": "AppLogs"
+                  },
+                  "\",\"log_stream_name\":\"{instance_id}\"}]}}}}\nCONFIG\n/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/opt/aws/amazon-cloudwatch-agent/etc/ecobuy.json -s\n"
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "Fleet": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "Properties": {
+        "VPCZoneIdentifier": [
+          {
+            "Ref": "SubnetA"
+          },
+          {
+            "Ref": "SubnetB"
+          }
+        ],
+        "MinSize": "2",
+        "MaxSize": "4",
+        "DesiredCapacity": "2",
+        "DefaultInstanceWarmup": 120,
+        "HealthCheckType": "ELB",
+        "HealthCheckGracePeriod": 180,
+        "TargetGroupARNs": [
+          {
+            "Ref": "Targets"
+          }
+        ],
+        "LaunchTemplate": {
+          "LaunchTemplateId": {
+            "Ref": "Launch"
+          },
+          "Version": {
+            "Fn::GetAtt": [
+              "Launch",
+              "LatestVersionNumber"
+            ]
+          }
+        },
+        "MetricsCollection": [
+          {
+            "Granularity": "1Minute",
+            "Metrics": [
+              "GroupInServiceInstances",
+              "GroupDesiredCapacity"
+            ]
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "EcoBuy",
+            "PropagateAtLaunch": true
+          },
+          {
+            "Key": "Environment",
+            "Value": "Assignment",
+            "PropagateAtLaunch": true
+          }
+        ]
+      },
+      "DependsOn": "Listener"
+    },
+    "CpuPolicy": {
+      "Type": "AWS::AutoScaling::ScalingPolicy",
+      "Properties": {
+        "AutoScalingGroupName": {
+          "Ref": "Fleet"
+        },
+        "PolicyType": "TargetTrackingScaling",
+        "TargetTrackingConfiguration": {
+          "PredefinedMetricSpecification": {
+            "PredefinedMetricType": "ASGAverageCPUUtilization"
+          },
+          "TargetValue": 50
+        }
+      }
+    },
+    "HealthAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "One or more unhealthy EcoBuy ALB targets",
+        "Namespace": "AWS/ApplicationELB",
+        "MetricName": "UnHealthyHostCount",
+        "Dimensions": [
+          {
+            "Name": "LoadBalancer",
+            "Value": {
+              "Fn::GetAtt": [
+                "Alb",
+                "LoadBalancerFullName"
+              ]
+            }
+          },
+          {
+            "Name": "TargetGroup",
+            "Value": {
+              "Fn::GetAtt": [
+                "Targets",
+                "TargetGroupFullName"
+              ]
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 60,
+        "EvaluationPeriods": 2,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "Dashboard": {
+      "Type": "AWS::CloudWatch::Dashboard",
+      "Properties": {
+        "DashboardName": {
+          "Fn::Sub": "${AWS::Region}-${AWS::StackName}-ecobuy"
+        },
+        "DashboardBody": {
+          "Fn::Sub": "{\"widgets\":[{\"type\":\"metric\",\"x\":0,\"y\":0,\"width\":12,\"height\":6,\"properties\":{\"region\":\"${AWS::Region}\",\"title\":\"CPU and memory (%)\",\"metrics\":[[\"AWS/EC2\",\"CPUUtilization\",\"AutoScalingGroupName\",\"${Fleet}\"],[\"CWAgent\",\"mem_used_percent\",\"AutoScalingGroupName\",\"${Fleet}\"]],\"period\":60,\"stat\":\"Average\"}},{\"type\":\"metric\",\"x\":12,\"y\":0,\"width\":12,\"height\":6,\"properties\":{\"region\":\"${AWS::Region}\",\"title\":\"Fleet capacity\",\"metrics\":[[\"AWS/AutoScaling\",\"GroupInServiceInstances\",\"AutoScalingGroupName\",\"${Fleet}\"],[\"AWS/AutoScaling\",\"GroupDesiredCapacity\",\"AutoScalingGroupName\",\"${Fleet}\"]],\"period\":60,\"stat\":\"Average\"}},{\"type\":\"metric\",\"x\":0,\"y\":6,\"width\":12,\"height\":6,\"properties\":{\"region\":\"${AWS::Region}\",\"title\":\"ALB p95 target response (seconds)\",\"metrics\":[[\"AWS/ApplicationELB\",\"TargetResponseTime\",\"LoadBalancer\",\"${Alb.LoadBalancerFullName}\",{\"stat\":\"p95\"}]],\"period\":60,\"stat\":\"Average\"}},{\"type\":\"metric\",\"x\":12,\"y\":6,\"width\":12,\"height\":6,\"properties\":{\"region\":\"${AWS::Region}\",\"title\":\"ALB requests and target 5xx\",\"metrics\":[[\"AWS/ApplicationELB\",\"RequestCount\",\"LoadBalancer\",\"${Alb.LoadBalancerFullName}\"],[\"AWS/ApplicationELB\",\"HTTPCode_Target_5XX_Count\",\"LoadBalancer\",\"${Alb.LoadBalancerFullName}\"]],\"period\":60,\"stat\":\"Sum\"}}]}"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "AppUrl": {
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            "http://",
+            {
+              "Fn::GetAtt": [
+                "Alb",
+                "DNSName"
+              ]
+            },
+            "/"
+          ]
+        ]
+      }
+    },
+    "AutoScalingGroup": {
+      "Value": {
+        "Ref": "Fleet"
+      }
+    },
+    "AccessLogs": {
+      "Value": {
+        "Ref": "AppLogs"
+      }
+    },
+    "DashboardName": {
+      "Value": {
+        "Ref": "Dashboard"
+      }
+    }
+  }
+}
